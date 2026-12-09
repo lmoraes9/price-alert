@@ -113,6 +113,10 @@ def consultar(busca, ida, volta):
     query = montar_query(busca, ida, volta)
     voos = extrair_voos(fetch_flights_html(query))
     if not voos:
+        # Às vezes o Google responde vazio quando recebe muitas consultas seguidas
+        time.sleep(8)
+        voos = extrair_voos(fetch_flights_html(query))
+    if not voos:
         return None
     preco, companhias, paradas = min(voos, key=lambda v: v[0])
     escalas = "direto" if paradas == 0 else f"{paradas} escala{'s' if paradas > 1 else ''}"
