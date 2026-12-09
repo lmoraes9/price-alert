@@ -18,7 +18,8 @@ import time
 from datetime import date, timedelta
 from pathlib import Path
 
-from fast_flights import FlightQuery, FlightsNotFound, Passengers, create_query, get_flights
+from fast_flights import FlightQuery, Passengers, create_query, fetch_flights_html
+from selectolax.lexbor import LexborHTMLParser
 
 BASE_DIR = Path(__file__).parent
 VOOS_FILE = BASE_DIR / "voos.json"
@@ -69,20 +70,54 @@ def montar_query(busca, ida, volta):
     )
 
 
+class PaginaInesperada(Exception):
+    """O Google devolveu algo que não é a página de resultados (bloqueio, captcha...)."""
+
+
+def extrair_voos(html):
+    """Lê os voos do JSON embutido na página do Google Flights.
+
+    O parser do fast-flights só olha a seção "Outros voos" (payload[3]) e
+    ignora "Melhores voos" (payload[2]). Em rotas com poucas opções, tudo cai
+    em "Melhores" e ele devolve vazio, então aqui lemos as duas.
+    """
+    script = LexborHTMLParser(html).css_first(r"script.ds\:1")
+    if script is None:
+        raise PaginaInesperada(f"sem dados de voos na página ({len(html)} bytes)")
+    texto = script.text()
+    if "data:" not in texto:
+        raise PaginaInesperada("bloco de dados vazio")
+    bruto = texto.split("data:", 1)[1].rsplit(",", 1)[0]
+    if bruto.endswith("errorHasStatus: true"):
+        return []
+    payload = json.loads(bruto)
+
+    voos = []
+    for secao in (2, 3):
+        try:
+            itens = payload[secao][0] or []
+        except (IndexError, TypeError):
+            continue
+        for item in itens:
+            try:
+                voo, preco = item[0], item[1][0][1]
+                if preco:
+                    voos.append((preco, voo[1] or [], len(voo[2]) - 1))
+            except (IndexError, TypeError):
+                continue
+    return voos
+
+
 def consultar(busca, ida, volta):
     """Retorna (preco, descricao, link) da opção mais barata, ou None se não há voos."""
     query = montar_query(busca, ida, volta)
-    try:
-        resultados = get_flights(query)
-    except FlightsNotFound:
+    voos = extrair_voos(fetch_flights_html(query))
+    if not voos:
         return None
-    if not resultados:
-        return None
-    melhor = min(resultados, key=lambda f: f.price)
-    paradas = len(melhor.flights) - 1
+    preco, companhias, paradas = min(voos, key=lambda v: v[0])
     escalas = "direto" if paradas == 0 else f"{paradas} escala{'s' if paradas > 1 else ''}"
-    descricao = f"{', '.join(melhor.airlines)} · {escalas}"
-    return melhor.price, descricao, query.url()
+    descricao = f"{', '.join(companhias)} · {escalas}"
+    return preco, descricao, query.url()
 
 
 def checar_busca(busca, estado_busca, hoje):
