@@ -48,6 +48,36 @@ O `estado.json` (atualizado automaticamente) guarda o que já foi avisado:
 - se não conseguir ler um produto 3 vezes seguidas, avisa uma vez (o link
   provavelmente mudou).
 
+## Passagens aéreas
+
+O `voos.json` define buscas de ida e volta no Google Flights (de graça, sem chave
+de API):
+
+```json
+{
+  "buscas": [
+    {
+      "nome": "São Paulo → Charlotte",
+      "origem": "GRU", "destino": "CLT",
+      "dias_min": 7, "dias_max": 14,
+      "a_partir_de_dias": 14, "ate_dias": 240,
+      "preco_alvo": 5500, "adultos": 1
+    }
+  ]
+}
+```
+
+- Testa idas a cada 3 dias, ficando `dias_min`, `dias_max` e o meio-termo.
+- Cada execução confere 30 combinações (as que estão há mais tempo sem conferir);
+  a lista toda é varrida em poucos dias. O estado fica em `estado_voos.json`.
+- Avisa quando uma data fica abaixo do `preco_alvo`, com companhia, escalas e link.
+- Para rodar só as passagens: **Run workflow** marcando *"Só checar as passagens"*.
+
+## Produto indisponível
+
+Se a loja disser que o produto está sem estoque, o log mostra ⏸️ e isso **não**
+conta como falha. Quando voltar ao estoque abaixo do alvo, você é avisado.
+
 ## Rodar localmente
 
 ```bash
