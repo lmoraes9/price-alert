@@ -312,8 +312,25 @@ def check_prices():
     )
 
 
+def check_voos():
+    # Import aqui dentro: se o fast-flights quebrar, o monitor de produtos continua
+    try:
+        from voos import checar_voos
+        mensagens = checar_voos()
+    except Exception as e:
+        print(f"❌ Erro no monitor de passagens: {type(e).__name__}: {e}")
+        return
+    for msg in mensagens:
+        send_whatsapp(msg)
+    if not mensagens:
+        print("Nenhuma passagem nova abaixo do alvo.")
+
+
 if __name__ == "__main__":
     if "--teste" in sys.argv:
         send_whatsapp("✅ Teste do monitor de preços: o WhatsApp está funcionando!")
+    elif "--so-voos" in sys.argv:
+        check_voos()
     else:
         check_prices()
+        check_voos()

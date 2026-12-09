@@ -10,6 +10,10 @@ on:
         description: 'Só mandar uma mensagem de teste no WhatsApp'
         type: boolean
         default: false
+      so_voos:
+        description: 'Só checar as passagens (pula os produtos)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -36,13 +40,13 @@ jobs:
         env:
           CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
           CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
-        run: python main.py ${{ inputs.teste && '--teste' || '' }}
+        run: python main.py ${{ inputs.teste && '--teste' || '' }} ${{ inputs.so_voos && '--so-voos' || '' }}
 
       - name: Salvar estado
         if: ${{ !inputs.teste }}
         run: |
           git config --local user.email "action@github.com"
           git config --local user.name "GitHub Action"
-          git add estado.json
+          git add estado*.json
           git diff --staged --quiet || git commit -m "Atualizar estado dos preços [skip ci]"
           git push || true
