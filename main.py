@@ -94,6 +94,30 @@ def send_whatsapp(message):
 # Leitura de preço
 # ============================================================
 
+class ProdutoIndisponivel(Exception):
+    """A página existe, mas a loja diz que o produto está sem estoque."""
+
+
+INDISPONIVEL_SCHEMA = ("OutOfStock", "SoldOut", "Discontinued")
+INDISPONIVEL_TEXTO = re.compile(
+    r"produto indispon[ií]vel|indispon[ií]vel (no momento|para compra)|"
+    r"produto esgotado|fora de estoque|sem estoque|avise-me quando chegar",
+    re.I,
+)
+
+
+def offers_indisponivel(offers):
+    """True se o bloco `offers` (schema.org) diz explicitamente que não há estoque."""
+    if isinstance(offers, list):
+        return bool(offers) and all(offers_indisponivel(o) for o in offers)
+    if not isinstance(offers, dict):
+        return False
+    disponibilidade = str(offers.get("availability", ""))
+    if disponibilidade:
+        return any(x in disponibilidade for x in INDISPONIVEL_SCHEMA)
+    return offers_indisponivel(offers.get("offers"))
+
+
 def to_float(value):
     if value is None:
         return None
@@ -137,6 +161,8 @@ def via_next_data(soup):
     ]
     for product in candidatos:
         if isinstance(product, dict):
+            if offers_indisponivel(product.get("offers")):
+                raise ProdutoIndisponivel("estoque zerado (dados da página)")
             preco = preco_de_offers(product.get("offers"))
             if preco:
                 return product.get("name"), preco
@@ -156,6 +182,8 @@ def via_json_ld(soup):
                 continue
             tipo = item.get("@type")
             if tipo == "Product" or (isinstance(tipo, list) and "Product" in tipo):
+                if offers_indisponivel(item.get("offers")):
+                    raise ProdutoIndisponivel("estoque zerado (schema.org)")
                 preco = preco_de_offers(item.get("offers"))
                 if preco:
                     return item.get("name"), preco
@@ -199,6 +227,8 @@ def via_vtex_api(url):
         if seller.get("commertialOffer", {}).get("AvailableQuantity", 0) > 0
         and seller["commertialOffer"].get("Price")
     ]
+    if not precos and produto.get("items"):
+        raise ProdutoIndisponivel("estoque zerado (API da loja)")
     return (produto.get("productName"), min(precos)) if precos else (None, None)
 
 
@@ -211,6 +241,8 @@ def buscar_preco(url):
     for estrategia in (via_next_data, via_json_ld, via_meta):
         try:
             nome, preco = estrategia(soup)
+        except ProdutoIndisponivel:
+            raise
         except Exception as e:
             print(f"  ({estrategia.__name__} falhou: {e})")
             continue
@@ -220,6 +252,13 @@ def buscar_preco(url):
     nome, preco = via_vtex_api(url)
     if preco:
         return nome, preco
+
+    # Sem preço em lugar nenhum: se a página avisa que está sem estoque, não é erro
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    m = INDISPONIVEL_TEXTO.search(soup.get_text(" "))
+    if m:
+        raise ProdutoIndisponivel(f'a página diz "{m.group(0)}"')
 
     raise ValueError("preço não encontrado na página")
 
@@ -267,6 +306,14 @@ def check_prices():
 
         try:
             nome_site, preco = buscar_preco(url)
+        except ProdutoIndisponivel as e:
+            info["falhas"] = 0
+            info["indisponivel"] = True
+            info["checado_em"] = time.strftime("%Y-%m-%d %H:%M", time.gmtime())
+            # Quando voltar ao estoque abaixo do alvo, avisa de novo
+            info.pop("preco_avisado", None)
+            print(f"⏸️  [{loja}] {produto.get('nome', url)}: indisponível ({e})")
+            continue
         except Exception as e:
             info["falhas"] = info.get("falhas", 0) + 1
             print(f"❌ [{loja}] {produto.get('nome', url)}: {e} (falha {info['falhas']})")
@@ -276,6 +323,7 @@ def check_prices():
 
         nome = produto.get("nome") or nome_site or url
         info["falhas"] = 0
+        info.pop("indisponivel", None)
         info["ultimo_preco"] = preco
         info["checado_em"] = time.strftime("%Y-%m-%d %H:%M", time.gmtime())
         print(f"[{loja}] {nome}: {brl(preco)} (alvo {brl(alvo)})")
