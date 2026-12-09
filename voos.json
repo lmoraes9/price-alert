@@ -1,1 +1,15 @@
-{"buscas": [{"nome": "SP \u2192 CLT", "origem": "GRU", "destino": "CLT", "dias_min": 7, "dias_max": 14, "preco_alvo": 5500}]}
+{
+  "buscas": [
+    {
+      "nome": "São Paulo → Charlotte",
+      "origem": "GRU",
+      "destino": "CLT",
+      "dias_min": 7,
+      "dias_max": 14,
+      "a_partir_de_dias": 14,
+      "ate_dias": 240,
+      "preco_alvo": 5500,
+      "adultos": 1
+    }
+  ]
+}
